@@ -49,6 +49,7 @@ class Maintenance extends BeanModel {
             timezoneOption: this.timezone, // Mainly for dropdown menu, because there is a option "SAME_AS_SERVER"
             timezoneOffset: await this.getTimezoneOffset(),
             status: await this.getStatus(),
+            showUpcoming: !!this.show_upcoming,
         };
 
         if (this.strategy === "manual") {
@@ -67,7 +68,16 @@ class Maintenance extends BeanModel {
                     obj.timeslotList.push(runningTimeslot);
                 }
 
-                let nextRunDate = this.beanMeta.job.nextRun();
+                let nextRunDate = this.beanMeta.job.nextRun(await this.getNextRunSearchStart());
+
+                // The cron keeps firing after the end date, but those runs are not maintenance windows
+                if (nextRunDate && this.end_date) {
+                    let endDate = dayjs.tz(this.end_date, await this.getTimezone());
+                    if (dayjs(nextRunDate).isAfter(endDate)) {
+                        nextRunDate = null;
+                    }
+                }
+
                 if (nextRunDate) {
                     let startDateDayjs = dayjs(nextRunDate);
 
@@ -154,6 +164,7 @@ class Maintenance extends BeanModel {
         bean.interval_day = obj.intervalDay;
         bean.timezone = obj.timezoneOption;
         bean.active = obj.active;
+        bean.show_upcoming = !!obj.showUpcoming;
 
         if (obj.dateRange[0]) {
             const parsedDate = new Date(obj.dateRange[0]);
@@ -356,6 +367,40 @@ class Maintenance extends BeanModel {
         } else {
             return null;
         }
+    }
+
+    /**
+     * Get the date from which the next cron run should be searched.
+     * The cron job also fires before the start date, but those runs are not maintenance windows,
+     * so the next real window is the first run at or after the start date.
+     * @returns {Promise<Date|undefined>} Search start, undefined to search from now
+     */
+    async getNextRunSearchStart() {
+        if (!this.start_date) {
+            return undefined;
+        }
+
+        let startDate = dayjs.tz(this.start_date, await this.getTimezone());
+        if (startDate.isAfter(dayjs())) {
+            // nextRun() excludes the given date, step back so a run exactly at the start date is kept
+            return startDate.subtract(1, "second").toDate();
+        }
+        return undefined;
+    }
+
+    /**
+     * Should this maintenance be listed on its status pages right now?
+     * A running maintenance is always listed, a scheduled one only if "show upcoming" is enabled.
+     * @returns {Promise<boolean>} The maintenance is visible on its status pages
+     */
+    async isVisibleOnStatusPage() {
+        let status = await this.getStatus();
+
+        if (status === "under-maintenance") {
+            return true;
+        }
+
+        return status === "scheduled" && !!this.show_upcoming;
     }
 
     /**
