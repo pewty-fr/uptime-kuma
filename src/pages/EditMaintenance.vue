@@ -100,6 +100,22 @@
                                         :taggable="false"
                                     ></VueMultiselect>
                                 </div>
+
+                                <!-- Show upcoming maintenance before it starts. Manual maintenances are never scheduled. -->
+                                <div v-if="maintenance.strategy !== 'manual'" class="form-check mt-3">
+                                    <input
+                                        id="show-upcoming"
+                                        v-model="maintenance.showUpcoming"
+                                        class="form-check-input"
+                                        type="checkbox"
+                                    />
+                                    <label class="form-check-label" for="show-upcoming">
+                                        {{ $t("showUpcomingMaintenance") }}
+                                    </label>
+                                    <div class="form-text">
+                                        {{ $t("showUpcomingMaintenanceDescription") }}
+                                    </div>
+                                </div>
                             </div>
 
                             <h2 class="mt-5">{{ $t("Date and Time") }}</h2>
@@ -714,6 +730,7 @@ export default {
                     weekdays: [],
                     daysOfMonth: [],
                     timezoneOption: "SAME_AS_SERVER",
+                    showUpcoming: false,
                 };
             } else if (this.isEdit || this.isClone) {
                 this.$root.getSocket().emit("getMaintenance", this.$route.params.id, (res) => {

@@ -411,13 +411,32 @@
             </div>
 
             <!-- Maintenance -->
-            <template v-if="maintenanceList.length > 0">
+            <template v-if="activeMaintenanceList.length > 0">
                 <div
-                    v-for="maintenance in maintenanceList"
+                    v-for="maintenance in activeMaintenanceList"
                     :key="maintenance.id"
                     class="shadow-box alert mb-4 p-3 bg-maintenance mt-4 position-relative"
                     role="alert"
                 >
+                    <h4 class="alert-heading">{{ maintenance.title }}</h4>
+                    <!-- eslint-disable-next-line vue/no-v-html-->
+                    <div class="content" v-html="maintenanceHTML(maintenance.description)"></div>
+                    <MaintenanceTime :maintenance="maintenance" />
+                </div>
+            </template>
+
+            <!-- Upcoming Maintenance -->
+            <template v-if="upcomingMaintenanceList.length > 0">
+                <div
+                    v-for="maintenance in upcomingMaintenanceList"
+                    :key="maintenance.id"
+                    class="shadow-box alert mb-4 p-3 upcoming-maintenance mt-4 position-relative"
+                    role="status"
+                >
+                    <div class="upcoming-maintenance-label">
+                        <font-awesome-icon icon="wrench" />
+                        {{ $t("upcomingMaintenance") }}
+                    </div>
                     <h4 class="alert-heading">{{ maintenance.title }}</h4>
                     <!-- eslint-disable-next-line vue/no-v-html-->
                     <div class="content" v-html="maintenanceHTML(maintenance.description)"></div>
@@ -789,6 +808,30 @@ export default {
 
         maintenanceClass() {
             return "bg-maintenance";
+        },
+
+        /**
+         * Maintenances in progress
+         * @returns {object[]} Maintenance list
+         */
+        activeMaintenanceList() {
+            return this.maintenanceList.filter((maintenance) => maintenance.status !== "scheduled");
+        },
+
+        /**
+         * Scheduled maintenances shown in advance, the soonest first
+         * @returns {object[]} Maintenance list
+         */
+        upcomingMaintenanceList() {
+            // Single slots contain local SQL datetimes, recurring slots contain ISO instants (same as MaintenanceTime)
+            const startOf = (maintenance) =>
+                dayjs(maintenance.timeslotList[0].startDate)
+                    .tz(maintenance.timezone, maintenance.strategy === "single")
+                    .valueOf();
+
+            return this.maintenanceList
+                .filter((maintenance) => maintenance.status === "scheduled" && maintenance.timeslotList.length > 0)
+                .sort((a, b) => startOf(a) - startOf(b));
         },
 
         overallStatus() {
@@ -1750,6 +1793,26 @@ footer {
 .bg-maintenance {
     .alert-heading {
         font-weight: bold;
+    }
+}
+
+.upcoming-maintenance {
+    border: 1px solid $maintenance;
+
+    .alert-heading {
+        font-weight: bold;
+    }
+
+    .upcoming-maintenance-label {
+        margin-bottom: 6px;
+        font-size: 14px;
+        font-weight: bold;
+        text-transform: uppercase;
+        color: $maintenance;
+    }
+
+    .dark & .upcoming-maintenance-label {
+        color: #7e9bff;
     }
 }
 

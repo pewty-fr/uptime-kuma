@@ -5,6 +5,7 @@ import dayjs from "dayjs";
 
 const require = createRequire(import.meta.url);
 
+const Cron = require("croner");
 const Maintenance = require("../../server/model/maintenance");
 const Monitor = require("../../server/model/monitor");
 
@@ -193,6 +194,127 @@ describe("Maintenance", () => {
             const maintenance = maintenanceWith({ duration: 60, beanMeta: { job } });
 
             assert.strictEqual(maintenance.getRunningTimeslot(), null);
+        });
+    });
+
+    describe("isVisibleOnStatusPage()", () => {
+        const tomorrow = () => dayjs().add(1, "day").toISOString();
+
+        test("shows a running maintenance even without show_upcoming", async () => {
+            const maintenance = maintenanceWith({ active: true, strategy: "manual", show_upcoming: false });
+
+            assert.strictEqual(await maintenance.isVisibleOnStatusPage(), true);
+        });
+
+        test("hides a scheduled maintenance by default", async () => {
+            const maintenance = maintenanceWith({
+                active: true,
+                strategy: "single",
+                timezone: "UTC",
+                start_date: tomorrow(),
+                show_upcoming: false,
+            });
+
+            assert.strictEqual(await maintenance.isVisibleOnStatusPage(), false);
+        });
+
+        test("shows a scheduled maintenance when show_upcoming is enabled", async () => {
+            const maintenance = maintenanceWith({
+                active: true,
+                strategy: "single",
+                timezone: "UTC",
+                start_date: tomorrow(),
+                show_upcoming: true,
+            });
+
+            assert.strictEqual(await maintenance.isVisibleOnStatusPage(), true);
+        });
+
+        test("hides a paused maintenance even when show_upcoming is enabled", async () => {
+            const maintenance = maintenanceWith({
+                active: false,
+                strategy: "single",
+                timezone: "UTC",
+                start_date: tomorrow(),
+                show_upcoming: true,
+            });
+
+            assert.strictEqual(await maintenance.isVisibleOnStatusPage(), false);
+        });
+
+        test("hides an ended maintenance even when show_upcoming is enabled", async () => {
+            const maintenance = maintenanceWith({
+                active: true,
+                strategy: "single",
+                timezone: "UTC",
+                end_date: dayjs().subtract(1, "day").toISOString(),
+                show_upcoming: true,
+            });
+
+            assert.strictEqual(await maintenance.isVisibleOnStatusPage(), false);
+        });
+    });
+
+    describe("toPublicJSON() next timeslot", () => {
+        test("announces the first window at or after a future start date", async () => {
+            // Every Monday at 02:00 UTC, effective from Thursday 2099-01-01
+            const maintenance = maintenanceWith({
+                active: true,
+                strategy: "recurring-weekday",
+                timezone: "UTC",
+                start_date: "2099-01-01 00:00:00",
+                duration: 3600,
+                beanMeta: { job: new Cron("0 2 * * 1", { timezone: "UTC" }) },
+            });
+
+            const json = await maintenance.toPublicJSON();
+
+            assert.strictEqual(json.status, "scheduled");
+            assert.deepStrictEqual(json.timeslotList, [
+                { startDate: "2099-01-05T02:00:00.000Z", endDate: "2099-01-05T03:00:00.000Z" },
+            ]);
+        });
+
+        test("keeps a window starting exactly at the start date", async () => {
+            const maintenance = maintenanceWith({
+                active: true,
+                strategy: "recurring-weekday",
+                timezone: "UTC",
+                start_date: "2099-01-05 02:00:00",
+                duration: 3600,
+                beanMeta: { job: new Cron("0 2 * * 1", { timezone: "UTC" }) },
+            });
+
+            const json = await maintenance.toPublicJSON();
+
+            assert.strictEqual(json.timeslotList[0].startDate, "2099-01-05T02:00:00.000Z");
+        });
+
+        test("drops a next run after the end date", async () => {
+            const job = { nextRun: () => dayjs().add(2, "day").toDate() };
+            const maintenance = maintenanceWith({
+                active: true,
+                strategy: "cron",
+                timezone: "UTC",
+                end_date: dayjs().add(1, "day").utc().format("YYYY-MM-DD HH:mm:ss"),
+                duration: 3600,
+                beanMeta: { job, status: "scheduled" },
+            });
+
+            const json = await maintenance.toPublicJSON();
+
+            assert.deepStrictEqual(json.timeslotList, []);
+        });
+
+        test("exposes the show_upcoming flag", async () => {
+            const maintenance = maintenanceWith({
+                active: true,
+                strategy: "manual",
+                timezone: "UTC",
+                show_upcoming: 1,
+            });
+
+            assert.strictEqual((await maintenance.toPublicJSON()).showUpcoming, true);
         });
     });
 

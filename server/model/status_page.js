@@ -575,9 +575,18 @@ class StatusPage extends BeanModel {
 
             for (const maintenanceID of maintenanceIDList) {
                 let maintenance = UptimeKumaServer.getInstance().getMaintenance(maintenanceID);
-                if (maintenance && (await maintenance.isUnderMaintenance())) {
-                    publicMaintenanceList.push(await maintenance.toPublicJSON());
+                if (!maintenance || !(await maintenance.isVisibleOnStatusPage())) {
+                    continue;
                 }
+
+                const publicMaintenance = await maintenance.toPublicJSON();
+
+                // An upcoming maintenance without a next window has nothing to announce
+                if (publicMaintenance.status === "scheduled" && publicMaintenance.timeslotList.length === 0) {
+                    continue;
+                }
+
+                publicMaintenanceList.push(publicMaintenance);
             }
 
             return publicMaintenanceList;
